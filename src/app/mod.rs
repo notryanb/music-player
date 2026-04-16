@@ -49,6 +49,7 @@ pub enum UiCommand {
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(default)]
 pub struct App {
     pub library: Library,
 

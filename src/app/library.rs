@@ -2,10 +2,24 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Library {
     paths: Vec<LibraryPath>,
     items: Vec<LibraryItem>,
     library_view: LibraryView,
+}
+
+impl Default for Library {
+    fn default() -> Self {
+        Self {
+            paths: vec![],
+            items: vec![],
+            library_view: LibraryView {
+                view_type: ViewType::Album,
+                containers: Vec::new(),
+            },
+        }
+    }
 }
 
 impl Library {

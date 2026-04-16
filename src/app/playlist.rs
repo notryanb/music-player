@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::mpsc::Sender;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Playlist {
     name: Option<String>,
     // Note: Using a vec seems good, until I want to re-order and drag/drop songs.
@@ -12,6 +13,17 @@ pub struct Playlist {
     pub tracks: Vec<LibraryItem>,
     pub selected: Option<LibraryItem>,
     pub is_editing_name: bool,
+}
+
+impl Default for Playlist {
+    fn default() -> Self {
+        Self {
+            name: None,
+            tracks: vec![],
+            selected: None,
+            is_editing_name: false,
+        }
+    }
 }
 
 impl Playlist {
