@@ -46,6 +46,7 @@ pub enum UiCommand {
     LibraryAddItem(LibraryItem),
     LibraryAddItems(Vec<LibraryItem>),
     LibraryAddPathId(LibraryPathId),
+    PlaybackError,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -120,9 +121,6 @@ pub struct App {
     pub is_editing_playlist_name: bool,
 
     #[serde(skip_serializing, skip_deserializing)]
-    pub is_processing_ui_change: Option<Arc<AtomicBool>>,
-
-    #[serde(skip_serializing, skip_deserializing)]
     pub thread_pool: Option<Arc<ThreadPool>>,
 }
 
@@ -155,7 +153,6 @@ impl Default for App {
             lib_config_selections: Default::default(),
             is_library_cfg_open: false,
             is_editing_playlist_name: false,
-            is_processing_ui_change: None,
             thread_pool: None,
         }
     }
@@ -217,7 +214,7 @@ impl App {
                         .skip(1)
                         .filter(|entry| {
                             entry.file_type().is_file()
-                                && entry.path().extension().unwrap_or(std::ffi::OsStr::new("")) == "mp3"
+                                && entry.path().extension().unwrap_or(std::ffi::OsStr::new("")).eq_ignore_ascii_case("mp3")
                         })
                         .par_bridge()
                         .map(|entry| {

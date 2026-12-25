@@ -35,16 +35,14 @@ impl AppComponent for PlayerComponent {
                     }),
             );
 
-            if volume_slider.dragged() {
+            if volume_slider.changed() {
                 // This should probably send a SetVolume message and be handled in the main loop
-                if let Some(is_processing_ui_change) = &ctx.is_processing_ui_change {
-                    if volume != previous_vol {
-                        ctx.volume = volume;
-                        ctx.player
-                            .as_mut()
-                            .unwrap()
-                            .set_volume(volume, is_processing_ui_change);
-                    }
+                if volume != previous_vol {
+                    ctx.volume = volume;
+                    ctx.player
+                        .as_mut()
+                        .unwrap()
+                        .set_volume(volume);
                 }
             }
 
@@ -129,7 +127,8 @@ fn time_parts_from_duration(duration: u64, sample_rate: f32) -> TimeParts {
     let duration_total_secs = duration as f32 / sample_rate;
     let duration_total_min = (duration_total_secs / 60.0).floor();
     let duration_total_hours = (duration_total_min / 60.0).floor();
-    let duration_leftover_secs = (duration_total_secs.floor() - duration_total_min) as u32 % 60;
+    // let duration_leftover_secs = (duration_total_secs.floor() - duration_total_min) as u32 % 60;
+    let duration_leftover_secs = duration_total_secs as u32 % 60;
 
     TimeParts {
         hours: duration_total_hours as u32,

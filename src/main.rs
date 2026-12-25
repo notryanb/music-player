@@ -5,7 +5,7 @@ pub use crate::app::App;
 pub use crate::app::*;
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 use std::thread;
@@ -31,7 +31,7 @@ fn main() {
     let (audio_tx, audio_rx) = channel();
     let (ui_tx, ui_rx) = channel();
     let cursor = Arc::new(AtomicU32::new(0));
-    let player = Player::new(audio_tx, cursor);
+    let mut player = Player::new(audio_tx, cursor);
 
     // Create a ring buffer with a capacity for up-to 200ms of audio.
     // let ring_len = ((2 * config.sample_rate.0 as usize) / 1000) * num_channels;
@@ -42,7 +42,6 @@ fn main() {
         (gui_ring_buf.producer(), gui_ring_buf.consumer());
 
     // App setup
-    let is_processing_ui_change = Arc::new(AtomicBool::new(false));
     let process_gui_samples = Arc::new(AtomicBool::new(false));
     let thread_pool = Arc::new(rayon::ThreadPoolBuilder::new()
         .num_threads(32)
@@ -50,6 +49,7 @@ fn main() {
         .unwrap());
 
     let mut app = App::load().unwrap_or_default();
+    player.set_volume(app.volume);
     app.scope = Some(Scope::new());
     app.player = Some(player);
     app.ui_tx = Some(ui_tx.clone());
@@ -57,7 +57,6 @@ fn main() {
     app.rms_meter = [f32::NEG_INFINITY, f32::NEG_INFINITY];
     app.played_audio_buffer = Some(gui_ring_buf_consumer);
     app.ui_audio_buffer = vec![0.0f32; 4096];
-    app.is_processing_ui_change = Some(is_processing_ui_change.clone());
     app.process_gui_samples = process_gui_samples.clone();
     app.rms_calc_left = RmsCalculator::new(5000);
     app.rms_calc_right = RmsCalculator::new(5000);
@@ -84,7 +83,7 @@ fn main() {
         let mut timer = std::time::Instant::now();
 
         loop {
-            process_audio_cmd(&audio_rx, &mut state, &mut volume, &is_processing_ui_change);
+            process_audio_cmd(&audio_rx, &mut state, &mut volume);
 
             match state {
                 PlayerState::Playing => {
@@ -177,8 +176,14 @@ fn main() {
                     };
 
                     // Return if a fatal error occured.
-                    ignore_end_of_stream_error(result)
-                        .expect("Encountered some other error than EoF");
+                    let res = ignore_end_of_stream_error(result);
+                        // .expect("Encountered some other error than EoF");
+
+                    if res.is_err() {
+                        ui_tx
+                            .send(UiCommand::PlaybackError)
+                            .expect("Failed to send playback error to ui thread");
+                    }
 
                     // Finalize the decoder and return the verification result if it's been enabled.
                     _ = do_verification(decoder.as_mut().unwrap().finalize());
@@ -206,9 +211,13 @@ fn main() {
                             ui_tx
                                 .send(UiCommand::CurrentTimestamp(0))
                                 .expect("Failed to send play to ui thread");
-
-                            state = PlayerState::Unstarted;
+                        } else {
+                            ui_tx
+                                .send(UiCommand::PlaybackError)
+                                .expect("Failed to send playback error to ui thread");
                         }
+
+                        state = PlayerState::Unstarted;
                     }
                 }
                 PlayerState::SeekTo(seek_timestamp) => {
@@ -232,7 +241,10 @@ fn main() {
                             state = PlayerState::Playing;
                         } else {
                             // file failed to load
-                            state = PlayerState::Stopped;
+                            ui_tx
+                                .send(UiCommand::PlaybackError)
+                                .expect("Failed to send playback error to ui thread");
+                            state = PlayerState::Unstarted;
                         }
                     }
                 }
@@ -260,7 +272,10 @@ fn main() {
 
                         state = PlayerState::Playing;
                     } else {
-                        state = PlayerState::Stopped;
+                        ui_tx
+                            .send(UiCommand::PlaybackError)
+                            .expect("Failed to send playback error to ui thread");
+                        state = PlayerState::Unstarted;
                     }
                 }
                 PlayerState::Paused => {
@@ -288,42 +303,37 @@ fn process_audio_cmd(
     audio_rx: &Receiver<AudioCommand>,
     state: &mut PlayerState,
     volume: &mut f32,
-    is_processing_ui_change: &Arc<AtomicBool>,
 ) {
-    match audio_rx.try_recv() {
-        Ok(cmd) => {
-            //Process Start
-            match cmd {
-                AudioCommand::Seek(seconds) => {
-                    tracing::info!("Processing SEEK command for {} seconds", seconds);
-                    *state = PlayerState::SeekTo(seconds);
-                }
-                AudioCommand::Stop => {
-                    tracing::info!("Processing STOP command");
-                    *state = PlayerState::Stopped;
-                }
-                AudioCommand::Pause => {
-                    tracing::info!("Processing PAUSE command");
-                    *state = PlayerState::Paused;
-                }
-                AudioCommand::Play => {
-                    tracing::info!("Processing PLAY command");
-                    *state = PlayerState::Playing;
-                }
-                AudioCommand::LoadFile(path) => {
-                    tracing::info!("Processing LOAD FILE command for path: {:?}", &path);
-                    *state = PlayerState::LoadFile(path);
-                }
-                AudioCommand::SetVolume(vol) => {
-                    tracing::info!("Processing SET VOLUME command to: {:?}", &vol);
-                    *volume = vol;
-                    is_processing_ui_change.store(false, Ordering::Relaxed);
-                }
-                _ => tracing::warn!("Unhandled case in audio command loop"),
+    while let Ok(cmd) = audio_rx.try_recv() {
+        match cmd {
+            AudioCommand::SetVolume(vol) => {
+                tracing::info!("Processing SET VOLUME command to: {:?}", &vol);
+                *volume = vol;
+                continue;
             }
+            AudioCommand::Seek(seconds) => {
+                tracing::info!("Processing SEEK command for {} seconds", seconds);
+                *state = PlayerState::SeekTo(seconds);
+            }
+            AudioCommand::Stop => {
+                tracing::info!("Processing STOP command");
+                *state = PlayerState::Stopped;
+            }
+            AudioCommand::Pause => {
+                tracing::info!("Processing PAUSE command");
+                *state = PlayerState::Paused;
+            }
+            AudioCommand::Play => {
+                tracing::info!("Processing PLAY command");
+                *state = PlayerState::Playing;
+            }
+            AudioCommand::LoadFile(path) => {
+                tracing::info!("Processing LOAD FILE command for path: {:?}", &path);
+                *state = PlayerState::LoadFile(path);
+            }
+            _ => tracing::warn!("Unhandled case in audio command loop"),
         }
-        Err(_) => (), // When no commands are sent, this will evaluate. aka - it is the
-                      // common case. No need to print anything
+        break;
     }
 }
 

@@ -28,39 +28,49 @@ impl eframe::App for App {
         ctx.request_repaint();
 
         // Main event processing loop
-        if let Some(cmd_rx) = &self.ui_rx {
-            match cmd_rx.try_recv() {
-                Ok(cmd) => match cmd {
-                    UiCommand::LibraryAddItem(lib_item) => self.library.add_item(lib_item),
-                    UiCommand::LibraryAddItems(lib_items) => self.library.add_items(lib_items),
-                    UiCommand::LibraryAddView(lib_view) => self.library.add_view(lib_view),
-                    UiCommand::LibraryAddPathId(path_id) => {
-                        self.library.set_path_to_imported(path_id)
-                    }
-                    UiCommand::CurrentTimestamp(seek_timestamp) => {
-                        self.player
-                            .as_mut()
-                            .unwrap()
-                            .set_seek_to_timestamp(seek_timestamp);
-                    }
-                    UiCommand::TotalTrackDuration(dur) => {
-                        tracing::info!("Received Duration: {}", dur);
-                        self.player.as_mut().unwrap().set_duration(dur);
-                    }
-                    UiCommand::SampleRate(sr) => {
-                        tracing::info!("Received sample_rate: {}", sr);
-                        self.player.as_mut().unwrap().set_sample_rate(sr);
-                    }
-                    UiCommand::AudioFinished => {
-                        tracing::info!("Track finished, getting next...");
+        // Drain all of the available commands so more than one can be processed per frame
+        let cmds = self.ui_rx.iter().flat_map(|rx| rx.try_iter()).collect::<Vec<UiCommand>>();
+        
+        // if let Some(cmd_rx) = &self.ui_rx {
+        for cmd in cmds {
+            match cmd {
+                UiCommand::LibraryAddItem(lib_item) => self.library.add_item(lib_item),
+                UiCommand::LibraryAddItems(lib_items) => self.library.add_items(lib_items),
+                UiCommand::LibraryAddView(lib_view) => self.library.add_view(lib_view),
+                UiCommand::LibraryAddPathId(path_id) => {
+                    self.library.set_path_to_imported(path_id)
+                }
+                UiCommand::CurrentTimestamp(seek_timestamp) => {
+                    self.player
+                        .as_mut()
+                        .unwrap()
+                        .set_seek_to_timestamp(seek_timestamp);
+                }
+                UiCommand::TotalTrackDuration(dur) => {
+                    tracing::info!("Received Duration: {}", dur);
+                    self.player.as_mut().unwrap().set_duration(dur);
+                }
+                UiCommand::SampleRate(sr) => {
+                    tracing::info!("Received sample_rate: {}", sr);
+                    self.player.as_mut().unwrap().set_sample_rate(sr);
+                }
+                UiCommand::AudioFinished => {
+                    tracing::info!("Track finished, getting next...");
 
-                        self.player
-                            .as_mut()
-                            .unwrap()
-                            .next(&self.playlists[(self.current_playlist_idx).unwrap()]);
-                    }
-                },
-                Err(_) => (),
+                    self.player
+                        .as_mut()
+                        .unwrap()
+                        .next(&self.playlists[(self.current_playlist_idx).unwrap()]);
+                }
+                UiCommand::PlaybackError => {
+                    tracing::warn!("Loading file failed. Skipping to next track");
+                    // TODO: Implement message for user.
+                    // Automatically go to next track?
+                    self.player
+                        .as_mut()
+                        .unwrap()
+                        .next(&self.playlists[(self.current_playlist_idx).unwrap()]);
+                }
             }
         }
 
