@@ -200,13 +200,15 @@ fn main() {
 
                         audio_engine_state.audio_output = None;
 
-                        load_file(current_track_path, &mut audio_engine_state, &mut decoder, 0);
+                        let res = load_file(current_track_path, &mut audio_engine_state, &mut decoder, 0);
 
-                        ui_tx
-                            .send(UiCommand::CurrentTimestamp(0))
-                            .expect("Failed to send play to ui thread");
+                        if res.is_ok() {
+                            ui_tx
+                                .send(UiCommand::CurrentTimestamp(0))
+                                .expect("Failed to send play to ui thread");
 
-                        state = PlayerState::Unstarted;
+                            state = PlayerState::Unstarted;
+                        }
                     }
                 }
                 PlayerState::SeekTo(seek_timestamp) => {
@@ -219,13 +221,19 @@ fn main() {
 
                         audio_engine_state.audio_output = None;
 
-                        load_file(
+                        let res = load_file(
                             current_track_path,
                             &mut audio_engine_state,
                             &mut decoder,
                             seek_timestamp,
                         );
-                        state = PlayerState::Playing;
+
+                        if res.is_ok() {
+                            state = PlayerState::Playing;
+                        } else {
+                            // file failed to load
+                            state = PlayerState::Stopped;
+                        }
                     }
                 }
                 PlayerState::LoadFile(ref path) => {
@@ -239,17 +247,21 @@ fn main() {
                     audio_engine_state.audio_output = None;
 
                     current_track_path = Some((*path).clone());
-                    load_file(path, &mut audio_engine_state, &mut decoder, 0);
+                    let res = load_file(path, &mut audio_engine_state, &mut decoder, 0);
 
-                    ui_tx
-                        .send(UiCommand::TotalTrackDuration(audio_engine_state.duration))
-                        .expect("Failed to send play to audio thread");
+                    if res.is_ok() {
+                        ui_tx
+                            .send(UiCommand::TotalTrackDuration(audio_engine_state.duration))
+                            .expect("Failed to send play to audio thread");
 
-                    ui_tx
-                        .send(UiCommand::SampleRate(audio_engine_state.sample_rate))
-                        .expect("Failed to send play to audio thread");
+                        ui_tx
+                            .send(UiCommand::SampleRate(audio_engine_state.sample_rate))
+                            .expect("Failed to send play to audio thread");
 
-                    state = PlayerState::Playing;
+                        state = PlayerState::Playing;
+                    } else {
+                        state = PlayerState::Stopped;
+                    }
                 }
                 PlayerState::Paused => {
                     // don't decode AND don't flush the buffer?
@@ -348,14 +360,28 @@ struct AudioEngineState {
     pub sample_rate: f32,
 }
 
+#[derive(Debug)]
+pub enum AudioError {
+    FileLoadError(std::io::Error),
+    FileDecodeError,
+}
+
+impl From<std::io::Error> for AudioError {
+    fn from(err: std::io::Error) -> Self {
+        AudioError::FileLoadError(err)
+    }
+}
+
 fn load_file(
     path: &PathBuf,
     audio_engine_state: &mut AudioEngineState,
     decoder: &mut Option<Box<dyn symphonia::core::codecs::Decoder>>,
     seek_timestamp: u64,
-) {
+) -> std::result::Result<(), AudioError> {
     let hint = Hint::new();
-    let source = Box::new(std::fs::File::open(path).expect("couldn't open file"));
+
+    let file = std::fs::File::open(path)?;
+    let source = Box::new(file);
     let mss = MediaSourceStream::new(source, Default::default());
     let format_opts = FormatOptions {
         enable_gapless: true,
@@ -391,7 +417,7 @@ fn load_file(
                 Some(track) => track,
                 _ => {
                     tracing::warn!("Couldn't find track");
-                    return ();
+                    return Ok(());
                 }
             };
 
@@ -417,11 +443,14 @@ fn load_file(
 
                 tracing::info!("Track Duration: {}", duration);
             }
+
+            Ok(())
         }
         Err(err) => {
             // The input was not supported by any format reader.
-            tracing::warn!("the audio format is not supported: {}", err);
             // Err(err);
+            tracing::warn!("the audio format is not supported: {}", err);
+            Err(AudioError::FileDecodeError)
         }
     }
 }

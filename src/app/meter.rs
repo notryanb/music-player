@@ -340,7 +340,7 @@ impl Widget for Meter<'_> {
 
             painter.line_segment(
                 [pos2(x, y), pos2(x + tick_width, y)],
-                Stroke::new(1.0, color),
+                Stroke::new(1.0_f32, color),
             );
         };
 
@@ -380,7 +380,7 @@ impl Widget for Meter<'_> {
             painter.rect_stroke(
                 bar_rect,
                 0.0,
-                Stroke::new(1.0, Color32::from_gray(10)),
+                Stroke::new(1.0_f32, Color32::from_gray(10)),
                 StrokeKind::Outside,
             );
 
@@ -400,7 +400,7 @@ impl Widget for Meter<'_> {
                         pos2(bar_rect.min.x + 1.0, max_y),
                         pos2(bar_rect.min.x - 1.0, max_y),
                     ],
-                    Stroke::new(1.0, max_color),
+                    Stroke::new(1.0_f32, max_color),
                 );
             }
         }

@@ -38,7 +38,7 @@ impl AppComponent for ScopeComponent {
 
                 shapes.push(crate::egui::epaint::Shape::line(
                     points,
-                    crate::egui::epaint::Stroke::new(1.0, color),
+                    crate::egui::epaint::Stroke::new(1.0_f32, color),
                 ));
             }
 
