@@ -1,6 +1,13 @@
 use super::AppComponent;
 
 use crate::app::{library::LibraryPathStatus, App, Playlist};
+use crate::UiCommand::{
+  PlayerPlay,
+  PlayerStop,
+  PlayerPause,
+  PlayerNext,
+  PlayerPrev,  
+};
 use egui_extras::{Column, TableBuilder};
 
 pub struct MenuBar;
@@ -31,11 +38,10 @@ impl AppComponent for MenuBar {
                         _ => format!("New Playlist ({})", default_name_count - 1),
                     };
 
-                    let mut new_playlist = Playlist::new();
-                    new_playlist.set_name(playlist_name);
+                    let new_playlist = Playlist::with_name(playlist_name);
 
                     ctx.playlists.push(new_playlist.clone());
-                    ctx.current_playlist_idx = Some(ctx.playlists.len() - 1);
+                    ctx.current_selected_playlist_id = Some(new_playlist.id());
                 }
                 let _load_playlist_btn = ui.button("Load Playlist");
                 let _save_playlist_btn = ui.button("Save Playlist");
@@ -58,6 +64,7 @@ impl AppComponent for MenuBar {
             });
 
             ui.menu_button("Playback", |ui| {
+                let ui_tx = ctx.ui_tx.as_ref().unwrap();
                 let play_btn = ui.button("Play");
                 let stop_btn = ui.button("Stop");
                 let pause_btn = ui.button("Pause");
@@ -66,29 +73,23 @@ impl AppComponent for MenuBar {
 
                 if let Some(_selected_track) = &ctx.player.as_mut().unwrap().selected_track {
                     if play_btn.clicked() {
-                        ctx.player.as_mut().unwrap().play();
+                        ui_tx.send(PlayerPlay).expect("failed to send play cmd");
                     }
 
                     if stop_btn.clicked() {
-                        ctx.player.as_mut().unwrap().stop();
+                        ui_tx.send(PlayerStop).expect("failed to send stop cmd");
                     }
 
                     if pause_btn.clicked() {
-                        ctx.player.as_mut().unwrap().pause();
+                        ui_tx.send(PlayerPause).expect("failed to send pause cmd");
                     }
 
                     if next_btn.clicked() {
-                        ctx.player
-                            .as_mut()
-                            .unwrap()
-                            .next(&ctx.playlists[(ctx.current_playlist_idx).unwrap()])
+                        ui_tx.send(PlayerNext).expect("failed to send next cmd");
                     }
 
                     if prev_btn.clicked() {
-                        ctx.player
-                            .as_mut()
-                            .unwrap()
-                            .previous(&ctx.playlists[(ctx.current_playlist_idx).unwrap()])
+                        ui_tx.send(PlayerPrev).expect("failed to send prev cmd");
                     }
                 }
             });

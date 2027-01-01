@@ -1,5 +1,6 @@
 use super::AppComponent;
 use crate::app::App;
+use crate::UiCommand::PlaylistAddItem;
 
 pub struct LibraryComponent;
 
@@ -11,6 +12,7 @@ impl AppComponent for LibraryComponent {
             eframe::egui::CollapsingHeader::new(eframe::egui::RichText::new("All Music"))
                 .default_open(true)
                 .show(ui, |ui| {
+                    let ui_tx = ctx.ui_tx.as_ref().unwrap();
                     for container in &ctx.library.view().containers {
                         let items = &container.items;
 
@@ -28,23 +30,16 @@ impl AppComponent for LibraryComponent {
                                 );
 
                                 if item_label.double_clicked() {
-                                    if let Some(current_playlist_idx) = &ctx.current_playlist_idx {
-                                        let current_playlist =
-                                            &mut ctx.playlists[*current_playlist_idx];
-
-                                        current_playlist.add(item.clone());
-                                    }
+                                    let msg = PlaylistAddItem(item.clone());
+                                    ui_tx.send(msg).expect("failed to send playlist item");
                                 }
                             }
                         });
 
-                        if let Some(current_playlist_idx) = &ctx.current_playlist_idx {
-                            let current_playlist = &mut ctx.playlists[*current_playlist_idx];
-
-                            if library_group.header_response.double_clicked() {
-                                for item in items {
-                                    current_playlist.add(item.clone());
-                                }
+                        if library_group.header_response.double_clicked() {
+                            for item in items {
+                                let msg = PlaylistAddItem(item.clone());
+                                ui_tx.send(msg).expect("failed to send playlist item");
                             }
                         }
                     }

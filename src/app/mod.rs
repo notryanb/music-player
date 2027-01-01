@@ -1,5 +1,5 @@
 use library::{
-    Library, LibraryItem, LibraryItemContainer, LibraryPath, LibraryPathId, LibraryPathStatus,
+    Library, LibraryItem, LibraryItemContainer, LibraryPath, LibraryPathStatus,
     LibraryView, ViewType,
 };
 use player::Player;
@@ -45,8 +45,34 @@ pub enum UiCommand {
     LibraryAddView(LibraryView),
     LibraryAddItem(LibraryItem),
     LibraryAddItems(Vec<LibraryItem>),
-    LibraryAddPathId(LibraryPathId),
+    LibraryAddPathId(Id),
+    PlaylistAddItem(LibraryItem),
+    PlaylistRemoveItem(usize),
+    PlayerSelectTrack(LibraryItem),
+    PlayerPlay,
+    PlayerStop,
+    PlayerPause,
+    PlayerNext,
+    PlayerPrev,
     PlaybackError,
+}
+
+/// A type which will give a unique ID across the app.
+/// To be used with items like playlists
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Id(uuid::Uuid);
+
+impl Id {
+    fn new() -> Self {
+        Self(uuid::Uuid::new_v4())
+    }
+}
+
+impl std::fmt::Display for Id {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -56,7 +82,9 @@ pub struct App {
 
     pub playlists: Vec<Playlist>,
 
-    pub current_playlist_idx: Option<usize>,
+    pub current_playing_playlist_id: Option<Id>,
+
+    pub current_selected_playlist_id: Option<Id>,
 
     pub show_oscilloscope: bool,
 
@@ -85,7 +113,7 @@ pub struct App {
     pub player: Option<Player>,
 
     #[serde(skip_serializing, skip_deserializing)]
-    pub playlist_idx_to_remove: Option<usize>,
+    pub playlist_to_remove_id: Option<Id>,
 
     #[serde(skip_serializing, skip_deserializing)]
     pub ui_rx: Option<Receiver<UiCommand>>,
@@ -112,7 +140,7 @@ pub struct App {
     pub quit: bool,
 
     #[serde(skip_serializing, skip_deserializing)]
-    pub lib_config_selections: std::collections::HashSet<LibraryPathId>,
+    pub lib_config_selections: std::collections::HashSet<Id>,
 
     #[serde(skip_serializing, skip_deserializing)]
     pub is_library_cfg_open: bool,
@@ -129,7 +157,11 @@ impl Default for App {
         Self {
             library: Library::new(),
             playlists: vec![],
-            current_playlist_idx: None,
+            // current_playlist_idx: None,
+            current_playing_playlist_id: None,
+            current_selected_playlist_id: None,
+            // playlist_idx_to_remove: None,
+            playlist_to_remove_id: None,
             // All of these show_XYZ booleans can probably be captured in a bitmap
             show_oscilloscope: false,
             show_rms_meter: false,
@@ -141,7 +173,6 @@ impl Default for App {
             rms_calc_right: RmsCalculator::new(5000),
             process_gui_samples: Arc::new(AtomicBool::new(false)),
             player: None,
-            playlist_idx_to_remove: None,
             ui_tx: None,
             ui_rx: None,
             played_audio_buffer: None,
@@ -184,6 +215,56 @@ impl App {
 
     pub fn quit(&mut self) {
         self.quit = true;
+    }
+
+    pub fn play_next(&mut self) {
+        let Some(id) = self.current_playing_playlist_id else { return; };
+        let Some(playlist) = self.playlists.iter().find(|pl| pl.id() == id) else { return; };
+
+        if let Some(player) = self.player.as_mut() {
+            player.next(playlist);
+        }
+    }
+
+    pub fn play_previous(&mut self) {
+        let Some(id) = self.current_playing_playlist_id else { return; };
+        let Some(playlist) = self.playlists.iter().find(|pl| pl.id() == id) else { return; };
+
+        if let Some(player) = self.player.as_mut() {
+            player.previous(playlist);
+        }
+    }
+
+    pub fn get_current_playing_playlist_mut(&mut self) -> Option<&mut Playlist> {
+        if let Some(playlist_id) = &self.current_playing_playlist_id {
+            return self.playlists.iter_mut().find(|pl| pl.id() == *playlist_id);
+        }
+
+        None
+    }
+
+    pub fn get_current_selected_playlist_mut(&mut self) -> Option<&mut Playlist> {
+        if let Some(playlist_id) = &self.current_selected_playlist_id {
+            return self.playlists.iter_mut().find(|pl| pl.id() == *playlist_id);
+        }
+
+        None
+    }
+
+    pub fn get_current_playing_playlist(&self) -> Option<&Playlist> {
+        if let Some(playlist_id) = &self.current_playing_playlist_id {
+            return self.playlists.iter().find(|pl| pl.id() == *playlist_id);
+        }
+
+        None
+    }
+
+    pub fn get_current_selected_playlist(&self) -> Option<&Playlist> {
+        if let Some(playlist_id) = &self.current_selected_playlist_id {
+            return self.playlists.iter().find(|pl| pl.id() == *playlist_id);
+        }
+
+        None
     }
 
     // Spawns a background thread and imports files

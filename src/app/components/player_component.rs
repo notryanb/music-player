@@ -1,5 +1,12 @@
 use super::AppComponent;
 use crate::app::App;
+use crate::UiCommand::{
+  PlayerPlay,
+  PlayerStop,
+  PlayerPause,
+  PlayerNext,
+  PlayerPrev,  
+};
 use crate::egui::style::HandleShape;
 use crate::egui::SliderClamping;
 
@@ -62,6 +69,7 @@ impl AppComponent for PlayerComponent {
                     .handle_shape(HandleShape::Rect { aspect_ratio: 0.2 }),
             );
 
+            // TODO - Turn into UiCommand
             ctx.player
                 .as_mut()
                 .unwrap()
@@ -71,31 +79,29 @@ impl AppComponent for PlayerComponent {
                 ctx.player.as_mut().unwrap().seek_to(seek_to_timestamp);
             }
 
+            // TODO - Should probably move this selected track check into the main cmd processing
+            // so the UI itself doesn't need to know it is required
             if let Some(_selected_track) = &ctx.player.as_mut().unwrap().selected_track {
+                let ui_tx = ctx.ui_tx.as_ref().unwrap();
+
                 if stop_btn.clicked() {
-                    ctx.player.as_mut().unwrap().stop();
+                    ui_tx.send(PlayerStop).expect("failed to send stop cmd");
                 }
 
                 if play_btn.clicked() {
-                    ctx.player.as_mut().unwrap().play();
+                    ui_tx.send(PlayerPlay).expect("failed to send play cmd");
                 }
 
                 if pause_btn.clicked() {
-                    ctx.player.as_mut().unwrap().pause();
+                    ui_tx.send(PlayerPause).expect("failed to send pause cmd");
                 }
 
                 if prev_btn.clicked() {
-                    ctx.player
-                        .as_mut()
-                        .unwrap()
-                        .previous(&ctx.playlists[(ctx.current_playlist_idx).unwrap()]);
+                    ui_tx.send(PlayerPrev).expect("failed to send prev cmd");
                 }
 
                 if next_btn.clicked() {
-                    ctx.player
-                        .as_mut()
-                        .unwrap()
-                        .next(&ctx.playlists[(ctx.current_playlist_idx).unwrap()]);
+                    ui_tx.send(PlayerNext).expect("failed to send next cmd");
                 }
             }
 
@@ -127,7 +133,6 @@ fn time_parts_from_duration(duration: u64, sample_rate: f32) -> TimeParts {
     let duration_total_secs = duration as f32 / sample_rate;
     let duration_total_min = (duration_total_secs / 60.0).floor();
     let duration_total_hours = (duration_total_min / 60.0).floor();
-    // let duration_leftover_secs = (duration_total_secs.floor() - duration_total_min) as u32 % 60;
     let duration_leftover_secs = duration_total_secs as u32 % 60;
 
     TimeParts {

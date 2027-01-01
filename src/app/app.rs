@@ -2,9 +2,8 @@ use eframe::egui;
 use rb::RbConsumer;
 use std::sync::atomic::Ordering;
 use id3::{Tag, TagLike};
-use rand::Rng;
 
-use super::{App, LibraryItem, LibraryPathId, Playlist, UiCommand};
+use super::{App, LibraryItem, Id, Playlist, UiCommand};
 use crate::app::components::{
     footer::Footer, library_component::LibraryComponent, menu_bar::MenuBar,
     player_component::PlayerComponent, playlist_table::PlaylistTable, playlist_tabs::PlaylistTabs,
@@ -31,7 +30,6 @@ impl eframe::App for App {
         // Drain all of the available commands so more than one can be processed per frame
         let cmds = self.ui_rx.iter().flat_map(|rx| rx.try_iter()).collect::<Vec<UiCommand>>();
         
-        // if let Some(cmd_rx) = &self.ui_rx {
         for cmd in cmds {
             match cmd {
                 UiCommand::LibraryAddItem(lib_item) => self.library.add_item(lib_item),
@@ -40,6 +38,25 @@ impl eframe::App for App {
                 UiCommand::LibraryAddPathId(path_id) => {
                     self.library.set_path_to_imported(path_id)
                 }
+                UiCommand::PlaylistAddItem(item) => {
+                    if let Some(current_selected_playlist) = self.get_current_selected_playlist_mut() {
+                        current_selected_playlist.add(item);
+                    }
+                }
+                UiCommand::PlaylistRemoveItem(remove_id) => {
+                    if let Some(current_selected_playlist) = self.get_current_selected_playlist_mut() {
+                        current_selected_playlist.remove(remove_id);
+                    }
+                }
+                UiCommand::PlayerSelectTrack(track) => {
+                    self.current_playing_playlist_id = self.current_selected_playlist_id;
+                    self.player.as_mut().unwrap().select_track(Some(track));
+                }
+                UiCommand::PlayerPlay => self.player.as_mut().unwrap().play(),
+                UiCommand::PlayerStop => self.player.as_mut().unwrap().stop(),
+                UiCommand::PlayerPause => self.player.as_mut().unwrap().pause(),
+                UiCommand::PlayerNext => self.play_next(),
+                UiCommand::PlayerPrev => self.play_previous(),
                 UiCommand::CurrentTimestamp(seek_timestamp) => {
                     self.player
                         .as_mut()
@@ -56,26 +73,19 @@ impl eframe::App for App {
                 }
                 UiCommand::AudioFinished => {
                     tracing::info!("Track finished, getting next...");
-
-                    self.player
-                        .as_mut()
-                        .unwrap()
-                        .next(&self.playlists[(self.current_playlist_idx).unwrap()]);
+                    self.play_next();
                 }
                 UiCommand::PlaybackError => {
                     tracing::warn!("Loading file failed. Skipping to next track");
                     // TODO: Implement message for user.
                     // Automatically go to next track?
-                    self.player
-                        .as_mut()
-                        .unwrap()
-                        .next(&self.playlists[(self.current_playlist_idx).unwrap()]);
+                    self.play_next();
                 }
             }
         }
 
         /* Drag files into playlist from Desktop */
-        if let Some(current_playlist_idx) = self.current_playlist_idx {
+        if let Some(current_selected_playlist) = self.get_current_selected_playlist_mut() {
             ctx.input_mut(|i| {
                for file in i.raw.dropped_files.iter() {
                     if let Some(path) = &file.path {
@@ -83,7 +93,7 @@ impl eframe::App for App {
                         if path.extension().unwrap_or(std::ffi::OsStr::new("")) == "mp3" {
                             let tag = Tag::read_from_path(&path);
                             let library_item = match tag {
-                                Ok(tag) => LibraryItem::new(path.clone(), LibraryPathId::new(rand::thread_rng().gen()))
+                                Ok(tag) => LibraryItem::new(path.clone(), Id::new())
                                     .set_title(tag.title())
                                     .set_artist(tag.artist())
                                     .set_album(tag.album())
@@ -92,12 +102,11 @@ impl eframe::App for App {
                                     .set_track_number(tag.track()),
                                 Err(_err) => {
                                     tracing::warn!("Couldn't parse to id3: {:?}", &path);
-                                    LibraryItem::new(path.clone(), LibraryPathId::new(0))
+                                    LibraryItem::new(path.clone(), Id::new())
                                 }
                             };
 
-                            let playlist = &mut self.playlists[current_playlist_idx];
-                            playlist.add(library_item);
+                            current_selected_playlist.add(library_item);
                             tracing::info!("Added file to playlist: '{}'", &path.display());
                        }
                    }
@@ -240,11 +249,10 @@ impl eframe::App for App {
                         _ => format!("New Playlist ({})", default_name_count - 1),
                     };
 
-                    let mut new_playlist = Playlist::new();
-                    new_playlist.set_name(playlist_name);
+                    let new_playlist = Playlist::with_name(playlist_name);
 
                     self.playlists.push(new_playlist.clone());
-                    self.current_playlist_idx = Some(self.playlists.len() - 1);
+                    self.current_selected_playlist_id = Some(new_playlist.id());
                 }
 
                 PlaylistTabs::add(self, ui);
@@ -252,7 +260,7 @@ impl eframe::App for App {
 
 
             egui::CentralPanel::default().show(ctx, |ui| {
-                if let Some(_current_playlist_idx) = &mut self.current_playlist_idx {
+                if let Some(_current_selected_playlist) = &mut self.get_current_selected_playlist_mut() {
                     egui::ScrollArea::both().show(ui, |ui| {
                         PlaylistTable::add(self, ui);
                     });
