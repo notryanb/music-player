@@ -1,5 +1,10 @@
 use super::AppComponent;
 use crate::app::App;
+use crate::UiCommand::{
+    PlaylistRemoveItem,
+    PlayerSelectTrack,
+    PlayerPlay,
+};
 use eframe::egui;
 use egui_extras::{Column, TableBuilder};
 
@@ -9,8 +14,12 @@ impl AppComponent for PlaylistTable {
     type Context = App;
 
     fn add(ctx: &mut Self::Context, ui: &mut eframe::egui::Ui) {
-        if let Some(current_playlist_idx) = &mut ctx.current_playlist_idx {
+        let ui_tx = ctx.ui_tx.as_mut().unwrap().clone();
+        if let Some(current_selected_playlist) = &mut ctx.get_current_selected_playlist_mut() {
+            let currently_selected_playlist = current_selected_playlist.clone();
+
             let available_height = ui.available_height();
+
             let table = TableBuilder::new(ui)
                 .striped(false)
                 .resizable(true)
@@ -50,8 +59,8 @@ impl AppComponent for PlaylistTable {
                 })
                 .body(|mut body| {
                     let mut track_to_remove = None;
-
-                    for (track_idx, track) in ctx.playlists[*current_playlist_idx]
+                    
+                    for (track_idx, track) in currently_selected_playlist
                         .tracks
                         .iter()
                         .enumerate()
@@ -102,11 +111,8 @@ impl AppComponent for PlaylistTable {
                             });
 
                             if row.response().double_clicked() {
-                                ctx.player
-                                    .as_mut()
-                                    .unwrap()
-                                    .select_track(Some(track.clone()));
-                                ctx.player.as_mut().unwrap().play();
+                                ui_tx.send(PlayerSelectTrack(track.clone())).expect("failed to send PlayerSelectTrack");
+                                ui_tx.send(PlayerPlay).expect("failed to send PlayerPlay");
                             }
 
                             // TODO - If I decide to keep this, there needs to be some
@@ -125,7 +131,8 @@ impl AppComponent for PlaylistTable {
 
                     // We can't remove the track from the playlist while it is iterating
                     if let Some(remove_id) = track_to_remove {
-                        ctx.playlists[*current_playlist_idx].remove(remove_id);
+                        let msg = PlaylistRemoveItem(remove_id);
+                        ui_tx.send(msg).expect("failed to send playlist item");
                     }
                 });
         }

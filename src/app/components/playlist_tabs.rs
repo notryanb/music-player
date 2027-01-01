@@ -9,7 +9,7 @@ impl AppComponent for PlaylistTabs {
 
     fn add(ctx: &mut Self::Context, ui: &mut eframe::egui::Ui) {
         ui.horizontal_wrapped(|ui| {
-            for (idx, playlist) in ctx.playlists.iter_mut().enumerate() {
+            for playlist in ctx.playlists.iter_mut() {
                 let mut playlist_name = playlist.get_name().unwrap();
 
                 if ctx.is_editing_playlist_name && playlist.is_editing_name {
@@ -28,14 +28,15 @@ impl AppComponent for PlaylistTabs {
                         ui.add(egui::Label::new(playlist_name).sense(egui::Sense::click()));
 
                     if playlist_tab.clicked() {
-                        ctx.current_playlist_idx = Some(idx);
+                        ctx.current_selected_playlist_id = Some(playlist.id());
                     }
 
                     egui::containers::Popup::context_menu(&playlist_tab)
-                        .id(egui::Id::new(format!("playlist_options_menu {}", idx)))
+                        .id(egui::Id::new(format!("playlist_options_menu {}", playlist.id().to_string())))
                         .show(|ui| {
                             if ui.button("Remove Playlist").clicked() {
-                                ctx.playlist_idx_to_remove = Some(idx);
+                                // ctx.playlist_idx_to_remove = Some(idx);
+                                ctx.playlist_to_remove_id = Some(playlist.id());
                             }
                         });
 
@@ -46,23 +47,36 @@ impl AppComponent for PlaylistTabs {
                 }
             }
 
-            if let Some(idx) = ctx.playlist_idx_to_remove {
-                ctx.playlist_idx_to_remove = None;
+            if let Some(id_to_remove) = ctx.playlist_to_remove_id {
+                ctx.playlist_to_remove_id  = None;
 
-                // Because the current playlist is referenced via index, we need to take
-                // into account that the index may be out of bounds when removing a
-                // playlist. This should be resolved when I figure out how to reference the
-                // actual selected playlist.
-                if let Some(mut current_playlist_idx) = ctx.current_playlist_idx {
-                    if current_playlist_idx == 0 && idx == 0 {
-                        ctx.current_playlist_idx = None;
-                    } else if current_playlist_idx >= idx {
-                        current_playlist_idx -= 1;
-                        ctx.current_playlist_idx = Some(current_playlist_idx);
+                let pos_to_remove = ctx.playlists.iter().position(|pl| pl.id() == id_to_remove);
+
+                if let Some(pos_to_remove) = pos_to_remove {
+                    ctx.playlists.remove(pos_to_remove);
+
+                    /*
+                        Removing the currently playing playlist:
+                        - set the current playing playlist to none and remove the list.
+                    */
+
+                    if let Some(current_playlist_id) = ctx.current_playing_playlist_id {
+                        if current_playlist_id == id_to_remove {
+                            ctx.current_playing_playlist_id = None;
+                        }
                     }
-                }
 
-                ctx.playlists.remove(idx);
+                    /*
+                        Removing the currently selected playlist:
+                        - Try to select the next available playlist
+                    */
+                    if let Some(current_selected_playlist_id) = ctx.current_selected_playlist_id {
+                        if current_selected_playlist_id == id_to_remove {
+                            ctx.current_selected_playlist_id = ctx.playlists.last().map(|pl| pl.id());     
+                        }
+                    }
+
+                }
             }
         });
     }

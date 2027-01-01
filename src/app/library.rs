@@ -1,5 +1,7 @@
+use rand::Rng;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+use crate::Id;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -48,7 +50,7 @@ impl Library {
         }
     }
 
-    pub fn remove_path(&mut self, path_id: LibraryPathId) {
+    pub fn remove_path(&mut self, path_id: Id) {
         // Remove the path from the library path list
         if let Some(idx) = self.paths.iter().position(|l| l.id() == path_id) {
             self.paths.remove(idx);
@@ -85,7 +87,7 @@ impl Library {
         }
     }
 
-    pub fn set_path_to_imported(&mut self, id: LibraryPathId) {
+    pub fn set_path_to_imported(&mut self, id: Id) {
         for path in self.paths.iter_mut() {
             if path.id() == id {
                 path.set_status(LibraryPathStatus::Imported);
@@ -120,22 +122,21 @@ impl Library {
 
 #[derive(Debug, Clone, Eq, Hash, PartialEq, Serialize, Deserialize)]
 pub struct LibraryPath {
-    id: LibraryPathId,
+    id: Id,
     path: PathBuf,
     status: LibraryPathStatus,
 }
 
 impl LibraryPath {
     pub fn new(path: PathBuf) -> Self {
-        use rand::Rng; // TODO - use ULID?
         Self {
             path,
             status: LibraryPathStatus::NotImported,
-            id: LibraryPathId::new(rand::thread_rng().gen()),
+            id: Id::new(),
         }
     }
 
-    pub fn id(&self) -> LibraryPathId {
+    pub fn id(&self) -> Id {
         self.id
     }
 
@@ -153,15 +154,6 @@ impl LibraryPath {
 }
 
 #[derive(Debug, Clone, Copy, Eq, Hash, PartialEq, Serialize, Deserialize)]
-pub struct LibraryPathId(usize);
-
-impl LibraryPathId {
-    pub fn new(id: usize) -> Self {
-        Self(id)
-    }
-}
-
-#[derive(Debug, Clone, Copy, Eq, Hash, PartialEq, Serialize, Deserialize)]
 pub enum LibraryPathStatus {
     NotImported,
     Imported,
@@ -169,7 +161,7 @@ pub enum LibraryPathStatus {
 
 #[derive(Debug, Clone, Eq, PartialEq, Serialize, Deserialize)]
 pub struct LibraryItem {
-    library_id: LibraryPathId,
+    library_id: Id,
     path: PathBuf,
     title: Option<String>,
     artist: Option<String>,
@@ -181,8 +173,7 @@ pub struct LibraryItem {
 }
 
 impl LibraryItem {
-    pub fn new(path: PathBuf, library_id: LibraryPathId) -> Self {
-        use rand::Rng; // TODO - use ULID?
+    pub fn new(path: PathBuf, library_id: Id) -> Self {
         Self {
             library_id,
             path,
@@ -196,7 +187,7 @@ impl LibraryItem {
         }
     }
 
-    pub fn library_id(&self) -> LibraryPathId {
+    pub fn library_id(&self) -> Id {
         self.library_id
     }
 

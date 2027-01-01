@@ -1,13 +1,14 @@
 use crate::app::LibraryItem;
-use crate::AudioCommand;
+use crate::{AudioCommand, Id};
 use serde::{Deserialize, Serialize};
 use std::sync::mpsc::Sender;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Playlist {
+    id: Id,
     name: Option<String>,
-    // Note: Using a vec seems good, until I want to re-order and drag/drop songs.
+    // NOTE: Using a vec seems good, until I want to re-order and drag/drop songs.
     // ex: What if the playlist was 100,000 songs long and I moved the last item to the beginning.
     // Then all of the 99k tracks need to be shifted back by 1. Maybe a linked list is the right choice?
     pub tracks: Vec<LibraryItem>,
@@ -18,6 +19,7 @@ pub struct Playlist {
 impl Default for Playlist {
     fn default() -> Self {
         Self {
+            id: Id::new(),
             name: None,
             tracks: vec![],
             selected: None,
@@ -29,11 +31,26 @@ impl Default for Playlist {
 impl Playlist {
     pub fn new() -> Self {
         Self {
+            id: Id::new(),
             name: None,
             tracks: vec![],
             selected: None,
             is_editing_name: false,
         }
+    }
+
+    pub fn with_name(name: String) -> Self {
+        Self {
+            id: Id::new(),
+            name: Some(name),
+            tracks: vec![],
+            selected: None,
+            is_editing_name: false,
+        }
+    }
+
+    pub fn id(&self) -> Id {
+        self.id
     }
 
     pub fn set_name(&mut self, name: String) {
@@ -102,7 +119,7 @@ mod tests {
 
     #[test]
     fn add_track_to_playlist() {
-        let track = LibraryItem::new(PathBuf::from(r"C:\music\song.mp3"));
+        let track = LibraryItem::new(PathBuf::from(r"C:\music\song.mp3"), Id::new());
 
         let mut playlist = Playlist::new();
         playlist.add(track);
@@ -115,13 +132,16 @@ mod tests {
         let path1 = PathBuf::from(r"C:\music\song1.mp3");
         let path2 = PathBuf::from(r"C:\music\song2.mp3");
         let path3 = PathBuf::from(r"C:\music\song3.mp3");
+        let library_id = Id::new();
 
         let mut playlist = Playlist {
             name: Some("test".to_string()),
+            id: Id::new(),
+            is_editing_name: false,
             tracks: vec![
-                LibraryItem::new(path1.clone()),
-                LibraryItem::new(path2.clone()),
-                LibraryItem::new(path3.clone()),
+                LibraryItem::new(path1.clone(), library_id),
+                LibraryItem::new(path2.clone(), library_id),
+                LibraryItem::new(path3.clone(), library_id),
             ],
             selected: None,
         };
@@ -140,13 +160,16 @@ mod tests {
         let path1 = PathBuf::from(r"C:\music\song1.mp3");
         let path2 = PathBuf::from(r"C:\music\song2.mp3");
         let path3 = PathBuf::from(r"C:\music\song3.mp3");
+        let library_id = Id::new();
 
         let mut playlist = Playlist {
             name: Some("test".to_string()),
+            id: Id::new(),
+            is_editing_name: false,
             tracks: vec![
-                LibraryItem::new(path1.clone()),
-                LibraryItem::new(path2.clone()),
-                LibraryItem::new(path3.clone()),
+                LibraryItem::new(path1.clone(), library_id),
+                LibraryItem::new(path2.clone(), library_id),
+                LibraryItem::new(path3.clone(), library_id),
             ],
             selected: None,
         };
